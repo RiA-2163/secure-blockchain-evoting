@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Secure Blockchain Voting</title>
+
+<!-- ethers library -->
+<script src="https://cdn.jsdelivr.net/npm/ethers@6.7.0/dist/ethers.umd.min.js"></script>
+
+<style>
+body{
+    font-family: Arial;
+    background:#f4f6f9;
+    text-align:center;
+    padding:40px;
+}
+
+h1{
+    color:#222;
+}
+
+.card{
+    background:white;
+    padding:20px;
+    margin:15px auto;
+    width:300px;
+    border-radius:12px;
+    box-shadow:0 4px 10px rgba(0,0,0,0.1);
+}
+
+button{
+    padding:10px 18px;
+    border:none;
+    border-radius:8px;
+    background:#4CAF50;
+    color:white;
+    font-size:16px;
+    cursor:pointer;
+}
+
+button:hover{
+    background:#45a049;
+}
+
+#status{
+    margin-top:15px;
+    font-weight:bold;
+}
+</style>
+</head>
+
+<body>
+
+<h1>🗳 Secure Blockchain Voting DApp</h1>
+
+<button id="connectBtn">Connect Wallet</button>
+
+<p id="wallet"></p>
+<p id="status"></p>
+
+<h2>Candidates</h2>
+<div id="candidates"></div>
+
+<h2>Election Result</h2>
+<div id="result"></div>
+
+<script>
+
+let provider;
+let signer;
+let contract;
+
+/* ====== PASTE YOUR DATA HERE ====== */
+
+const contractAddress = "0xc0df6987c28d2D892E0c8520602Ab22Cfc62bf33";
+
+/* paste ABI between [] */
+const abi = [
+	{
+		"inputs": [
+			{
+				"internalType": "uint256[]",
+				"name": "_candidateIndices",
+				"type": "uint256[]"
+			}
+		],
+		"name": "batchCountVotes",
+		"outputs": [],
+		"stateMutability": "nonpayable",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "endElection",
+		"outputs": [],
+		"stateMutability": "nonpayable",
+		"type": "function"
+	},
+	{
+		"inputs": [
+			{
+				"internalType": "address",
+				"name": "_identityAddress",
+				"type": "address"
+			},
+			{
+				"internalType": "string",
+				"name": "_name",
+				"type": "string"
+			},
+			{
+				"internalType": "uint256",
+				"name": "_duration",
+				"type": "uint256"
+			},
+			{
+				"internalType": "string[]",
+				"name": "_candidates",
+				"type": "string[]"
+			},
+			{
+				"internalType": "address",
+				"name": "_zkVerifier",
+				"type": "address"
+			}
+		],
+		"stateMutability": "nonpayable",
+		"type": "constructor"
+	},
+	{
+		"inputs": [
+			{
+				"internalType": "address",
+				"name": "owner",
+				"type": "address"
+			}
+		],
+		"name": "OwnableInvalidOwner",
+		"type": "error"
+	},
+	{
+		"inputs": [
+			{
+				"internalType": "address",
+				"name": "account",
+				"type": "address"
+			}
+		],
+		"name": "OwnableUnauthorizedAccount",
+		"type": "error"
+	},
+	{
+		"anonymous": false,
+		"inputs": [
+			{
+				"indexed": false,
+				"internalType": "uint256",
+				"name": "totalVotes",
+				"type": "uint256"
+			}
+		],
+		"name": "ElectionEnded",
+		"type": "event"
+	},
+	{
+		"anonymous": false,
+		"inputs": [
+			{
+				"indexed": false,
+				"internalType": "uint256",
+				"name": "startTime",
+				"type": "uint256"
+			}
+		],
+		"name": "ElectionStarted",
+		"type": "event"
+	},
+	{
+		"inputs": [],
+		"name": "endRunoff",
+		"outputs": [],
+		"stateMutability": "nonpayable",
+		"type": "function"
+	},
+	{
+		"anonymous": false,
+		"inputs": [
+			{
+				"indexed": true,
+				"internalType": "address",
+				"name": "previousOwner",
+				"type": "address"
+			},
+			{
+				"indexed": true,
+				"internalType": "address",
+				"name": "newOwner",
+				"type": "address"
+			}
+		],
+		"name": "OwnershipTransferred",
+		"type": "event"
+	},
+	{
+		"inputs": [],
+		"name": "renounceOwnership",
+		"outputs": [],
+		"stateMutability": "nonpayable",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "startElection",
+		"outputs": [],
+		"stateMutability": "nonpayable",
+		"type": "function"
+	},
+	{
+		"inputs": [
+			{
+				"internalType": "address",
+				"name": "newOwner",
+				"type": "address"
+			}
+		],
+		"name": "transferOwnership",
+		"outputs": [],
+		"stateMutability": "nonpayable",
+		"type": "function"
+	},
+	{
+		"inputs": [
+			{
+				"internalType": "uint256",
+				"name": "_index",
+				"type": "uint256"
+			}
+		],
+		"name": "vote",
+		"outputs": [],
+		"stateMutability": "nonpayable",
+		"type": "function"
+	},
+	{
+		"inputs": [
+			{
+				"internalType": "uint256",
+				"name": "_candidateIndex",
+				"type": "uint256"
+			}
+		],
+		"name": "voteRunoff",
+		"outputs": [],
+		"stateMutability": "nonpayable",
+		"type": "function"
+	},
+	{
+		"anonymous": false,
+		"inputs": [
+			{
+				"indexed": true,
+				"internalType": "address",
+				"name": "voter",
+				"type": "address"
+			},
+			{
+				"indexed": false,
+				"internalType": "uint256",
+				"name": "candidateIndex",
+				"type": "uint256"
+			},
+			{
+				"indexed": false,
+				"internalType": "uint256",
+				"name": "timestamp",
+				"type": "uint256"
+			}
+		],
+		"name": "VoteSubmitted",
+		"type": "event"
+	},
+	{
+		"inputs": [
+			{
+				"internalType": "uint256",
+				"name": "_candidateIndex",
+				"type": "uint256"
+			},
+			{
+				"internalType": "bytes",
+				"name": "_proof",
+				"type": "bytes"
+			}
+		],
+		"name": "voteWithZKP",
+		"outputs": [],
+		"stateMutability": "nonpayable",
+		"type": "function"
+	},
+	{
+		"anonymous": false,
+		"inputs": [
+			{
+				"indexed": false,
+				"internalType": "string[]",
+				"name": "winners",
+				"type": "string[]"
+			},
+			{
+				"indexed": false,
+				"internalType": "uint256",
+				"name": "voteCount",
+				"type": "uint256"
+			}
+		],
+		"name": "WinnerDeclared",
+		"type": "event"
+	},
+	{
+		"inputs": [
+			{
+				"internalType": "uint256",
+				"name": "",
+				"type": "uint256"
+			}
+		],
+		"name": "candidates",
+		"outputs": [
+			{
+				"internalType": "string",
+				"name": "name",
+				"type": "string"
+			},
+			{
+				"internalType": "uint256",
+				"name": "voteCount",
+				"type": "uint256"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "electionDuration",
+		"outputs": [
+			{
+				"internalType": "uint256",
+				"name": "",
+				"type": "uint256"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "electionName",
+		"outputs": [
+			{
+				"internalType": "string",
+				"name": "",
+				"type": "string"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "getCandidatesCount",
+		"outputs": [
+			{
+				"internalType": "uint256",
+				"name": "",
+				"type": "uint256"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "getWinner",
+		"outputs": [
+			{
+				"internalType": "string[]",
+				"name": "",
+				"type": "string[]"
+			},
+			{
+				"internalType": "uint256",
+				"name": "",
+				"type": "uint256"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [
+			{
+				"internalType": "address",
+				"name": "",
+				"type": "address"
+			}
+		],
+		"name": "hasVoted",
+		"outputs": [
+			{
+				"internalType": "bool",
+				"name": "",
+				"type": "bool"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [
+			{
+				"internalType": "address",
+				"name": "",
+				"type": "address"
+			}
+		],
+		"name": "hasVotedRunoff",
+		"outputs": [
+			{
+				"internalType": "bool",
+				"name": "",
+				"type": "bool"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "owner",
+		"outputs": [
+			{
+				"internalType": "address",
+				"name": "",
+				"type": "address"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [
+			{
+				"internalType": "uint256",
+				"name": "",
+				"type": "uint256"
+			}
+		],
+		"name": "runoffCandidates",
+		"outputs": [
+			{
+				"internalType": "uint256",
+				"name": "",
+				"type": "uint256"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [
+			{
+				"internalType": "uint256",
+				"name": "",
+				"type": "uint256"
+			}
+		],
+		"name": "runoffVotes",
+		"outputs": [
+			{
+				"internalType": "uint256",
+				"name": "",
+				"type": "uint256"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "startTime",
+		"outputs": [
+			{
+				"internalType": "uint256",
+				"name": "",
+				"type": "uint256"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "state",
+		"outputs": [
+			{
+				"internalType": "enum SecureVoting.ElectionState",
+				"name": "",
+				"type": "uint8"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "totalVotes",
+		"outputs": [
+			{
+				"internalType": "uint256",
+				"name": "",
+				"type": "uint256"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "voterIdentity",
+		"outputs": [
+			{
+				"internalType": "contract IVoterIdentity",
+				"name": "",
+				"type": "address"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	},
+	{
+		"inputs": [],
+		"name": "zkVerifier",
+		"outputs": [
+			{
+				"internalType": "contract IZKVerifier",
+				"name": "",
+				"type": "address"
+			}
+		],
+		"stateMutability": "view",
+		"type": "function"
+	}
+]
+/* ================================= */
+
+document.getElementById("connectBtn").onclick = connectWallet;
+
+async function connectWallet(){
+
+    if(!window.ethereum){
+        alert("Please install MetaMask");
+        return;
+    }
+
+    provider = new ethers.BrowserProvider(window.ethereum);
+    await provider.send("eth_requestAccounts", []);
+    signer = await provider.getSigner();
+
+    const address = await signer.getAddress();
+    document.getElementById("wallet").innerText = "Connected Wallet: " + address;
+
+    contract = new ethers.Contract(contractAddress, abi, signer);
+
+    checkElectionState();
+    loadCandidates();
+	loadResult();
+
+	
+}
+
+async function checkElectionState(){
+    try{
+        const state = await contract.state();
+        
+		if(state == 0){
+            document.getElementById("status").innerText =
+            "⚪ Election not started";
+        }
+
+        else if(state == 1){
+            document.getElementById("status").innerText =
+            "🟢 Election is LIVE";
+        }
+
+        else if(state == 2){
+            document.getElementById("status").innerText =
+            "🟡 Runoff election in progress";
+        }
+
+        else if(state == 3){
+            document.getElementById("status").innerText =
+            "🔴 Election ended";
+        }
+
+    }catch(e){
+        console.log(e);
+    }
+}
+
+async function loadCandidates(){
+
+    const container = document.getElementById("candidates");
+    container.innerHTML = "";
+
+    let state = await contract.state();
+
+    let indexes = [];
+
+    // NORMAL ELECTION
+    if(state == 1){
+
+        const count = await contract.getCandidatesCount();
+
+        for(let i=0;i<count;i++){
+            indexes.push(i);
+        }
+    }
+
+    // RUNOFF ELECTION
+    else if(state == 2){
+
+        let i = 0;
+
+        while(true){
+
+            try{
+                const idx = await contract.runoffCandidates(i);
+                indexes.push(idx);
+                i++;
+
+            }catch{
+                break;
+            }
+        }
+    }
+
+    // DISPLAY CANDIDATES
+    for(let i=0;i<indexes.length;i++){
+
+        const candidateIndex = indexes[i];
+
+        const candidate = await contract.candidates(candidateIndex);
+
+        let votes = candidate.voteCount;
+
+        if(state == 2){
+            votes = await contract.runoffVotes(candidateIndex);
+        }
+
+        const div = document.createElement("div");
+        div.className = "card";
+
+        div.innerHTML = `
+            <h3>${candidate.name}</h3>
+            <p>Votes: ${votes}</p>
+            <button onclick="castVote(${candidateIndex})">Vote</button>
+        `;
+
+        container.appendChild(div);
+    }
+}
+
+async function loadResult(){
+
+    try{
+
+        const state = await contract.state();
+
+        if(state == 0){
+            document.getElementById("result").innerHTML =
+            "Election has not started yet";
+        }
+
+        else if(state == 1){
+            document.getElementById("result").innerHTML =
+            "Election in progress";
+        }
+
+        else if(state == 2){
+            document.getElementById("result").innerHTML =
+            "Runoff election in progress";
+        }
+
+        else if(state == 3){
+
+            const result = await contract.getWinner();
+
+            const winners = result[0];
+            const votes = result[1];
+
+            document.getElementById("result").innerHTML =
+            "🏆 Winner: " + winners.join(", ") + " with " + votes + " votes";
+        }
+
+    }catch(err){
+        console.log(err);
+    }
+}
+
+async function vote(index){
+    try{
+        const tx = await contract.vote(index);
+        document.getElementById("status").innerText = "Waiting for confirmation...";
+        await tx.wait();
+
+        document.getElementById("status").innerText = "✅ Vote successful!";
+        loadCandidates();
+
+    }catch(err){
+        document.getElementById("status").innerText =
+        "❌ You are not a verified voter OR election not active";
+    }
+}
+
+async function castVote(index){
+
+    try{
+
+        const state = await contract.state();
+
+        let tx;
+
+        if(state == 1){
+            // Normal election
+            tx = await contract.vote(index);
+        }
+
+        else if(state == 2){
+            // Runoff election
+            tx = await contract.voteRunoff(index);
+        }
+
+        else{
+            document.getElementById("status").innerText =
+            "Election is not active";
+            return;
+        }
+
+        document.getElementById("status").innerText =
+        "Waiting for confirmation...";
+
+        await tx.wait();
+
+        document.getElementById("status").innerText =
+        "✅ Vote successful!";
+
+        loadCandidates();
+        loadResult();
+
+    }catch(err){
+
+        console.log(err);
+
+        document.getElementById("status").innerText =
+        "❌ Transaction failed";
+
+    }
+}
+
+</script>
+
+</body>
+</html>
